@@ -12,6 +12,7 @@ struct MyJarvisApp: App {
     var body: some Scene {
         MenuBarExtra("Jarvis", systemImage: "waveform.circle") {
             Text("Jarvis 대기 중")
+            Text("Porcupine \(String(cString: pv_porcupine_version()))")
             
             Divider()
             
