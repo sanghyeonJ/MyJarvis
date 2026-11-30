@@ -10,8 +10,15 @@ import SwiftUI
 @main
 struct MyJarvisApp: App {
     var body: some Scene {
-        WindowGroup {
-            ContentView()
+        MenuBarExtra("Jarvis", systemImage: "waveform.circle") {
+            Text("Jarvis 대기 중")
+            
+            Divider()
+            
+            Button("종료") {
+                NSApplication.shared.terminate(nil)
+            }
+            .keyboardShortcut("q")
         }
     }
 }
