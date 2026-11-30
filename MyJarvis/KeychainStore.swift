@@ -10,7 +10,6 @@ import Security
 
 // 키체인에 저장할 항목 이름 목록
 enum KeychainKey: String {
-    case picovoiceAccessKey = "picovoice-access-key"
     case anthropicAPIKey = "anthropic-api-key"
 }
 
