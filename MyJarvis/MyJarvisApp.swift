@@ -10,19 +10,23 @@ import SwiftUI
 @main
 struct MyJarvisApp: App {
     private let detector: WakeWordDetector
-    
+    private let overlay: OverlayWindowController
+
     init() {
+        let overlay = OverlayWindowController()
         let detector = WakeWordDetector()
         detector.onDetected = {
             print("🔔 자비스 호출됨!")
+            overlay.show()
         }
+        self.overlay = overlay
         self.detector = detector
-        
+
         Task {
             do {
                 try await detector.start()
             } catch {
-                print("호출어 시작 실패: ", error)
+                print("호출어 시작 실패:", error)
             }
         }
     }
