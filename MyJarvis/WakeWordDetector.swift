@@ -15,6 +15,10 @@ final class WakeWordDetector {
     
     // 호출어를 들었을 때 실행할 동작 (밖에서 정해줌)
     var onDetected: (() -> Void)?
+    // 질문 문장이 끝나면 실행할 동작 (밖에서 정해줌)
+    var onCommand: ((String) -> Void)?
+    // 호출된 뒤 질문을 듣는 중인지
+    var isCommandMode = false
     
     private let audioEngine = AVAudioEngine()
     private var analyzer: SpeechAnalyzer?
@@ -103,20 +107,56 @@ final class WakeWordDetector {
         resultsTask = nil
     }
     
-    // 받아쓴 글자에 호출어가 있는지 확인
+    // 받아쓴 글자 처리
     private func check(_ text: String, isFinal: Bool) {
-        // 이미 이번 문장에서 감지했으면, 문장이 끝날 때까지 다시 안 울리게
+        // 호출어를 들은 그 문장이 끝날 때: 호출어 뒤에 붙은 말을 질문으로
         if waitingForSentenceEnd {
-            if isFinal { waitingForSentenceEnd = false }
+            if isFinal {
+                waitingForSentenceEnd = false
+                sendCommand(removeWakeWord(from: text))
+            }
             return
         }
-        
+
+        // 질문 모드: 문장이 끝나면 통째로 질문으로
+        if isCommandMode {
+            if isFinal {
+                sendCommand(text)
+            }
+            return
+        }
+
+        // 대기 모드: 호출어 찾기
         let normalized = text.lowercased().replacingOccurrences(of: " ", with: "")
         guard wakeWords.contains(where: { normalized.contains($0) }) else { return }
-        
-        waitingForSentenceEnd = !isFinal
-        print("호출어 감지: ", text)
+
+        print("호출어 감지:", text)
+        isCommandMode = true
         onDetected?()
+
+        if isFinal {
+            sendCommand(removeWakeWord(from: text))
+        } else {
+            waitingForSentenceEnd = true
+        }
+    }
+
+    // 앞뒤 공백, 쉼표, 마침표를 정리하고 비어 있지 않으면 질문으로 넘김
+    private func sendCommand(_ text: String) {
+        let command = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        guard !command.isEmpty else { return }
+        print("질문:", command)
+        onCommand?(command)
+    }
+
+    // "자비스, 날씨 알려줘" → "날씨 알려줘" (호출어 뒤쪽만 남김)
+    private func removeWakeWord(from text: String) -> String {
+        for word in wakeWords {
+            if let range = text.range(of: word, options: .caseInsensitive) {
+                return String(text[range.upperBound...])
+            }
+        }
+        return text
     }
     
     
