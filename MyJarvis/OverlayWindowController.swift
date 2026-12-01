@@ -12,6 +12,8 @@ import SwiftUI
 @MainActor
 final class OverlayWindowController {
     private var window: OverlayWindow?
+    // 창이 닫힐 때 실행할 동작 (밖에서 정해줌)
+    var onHide: (() -> Void)?
 
     // 창 띄우기
     func show() {
@@ -44,6 +46,7 @@ final class OverlayWindowController {
     // 창 닫기 (원래 화면으로 복귀)
     func hide() {
         window?.orderOut(nil)
+        onHide?()
     }
 }
 
