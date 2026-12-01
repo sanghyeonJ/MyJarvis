@@ -19,6 +19,12 @@ struct MyJarvisApp: App {
             print("🔔 자비스 호출됨!")
             overlay.show()
         }
+        detector.onCommand = { command in
+            print("💬 질문:", command)
+        }
+        overlay.onHide = {
+            detector.isCommandMode = false
+        }
         self.overlay = overlay
         self.detector = detector
 
