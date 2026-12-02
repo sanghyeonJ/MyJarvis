@@ -12,8 +12,9 @@ import Foundation
 final class ClaudeClient {
     private let model = "claude-haiku-5-5"
     private let systemPrompt = """
-    너는 맥에서 동작하는 음성 비서 '자비스'야. 답변은 소리로 읽히니까 한국어로 1~3문장 이내로 짧고 자연스럽게 말해. \
-    마크다운, 목록, 이모지, 코드 블록은 쓰지 마.
+    너는 맥에서 동작하는 음성 비서 '자비스'야. 답변은 소리로 읽히니까 한국어로 2~3문장 이내로 짧고 자연스럽게 말해. \
+    마크다운, 목록, 이모지, 코드 블록은 쓰지 마. \
+    날씨, 뉴스, 환율처럼 최신 정보가 필요한 질문은 웹 검색으로 확인하고 답해. 출처나 링크는 말하지 마.
     """
     private let maxTurns = 6  // 기억할 최근 대화 수 (질문 + 답 한 쌍 = 1)
     private var history: [[String: String]] = []
@@ -95,12 +96,31 @@ final class ClaudeClient {
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
 
+        // 지금 날짜와 시간 (예: 2026년 12월 2일 수요일 오후 12시 50분)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ko_KR")
+        formatter.dateFormat = "yyyy년 M월 d일 EEEE a h시 m분"
+        let now = formatter.string(from: Date())
+
+        // 웹 검색 도구 (질문 한 번에 최대 2번까지만 검색)
+        let webSearch: [String: Any] = [
+            "type": "web_search_20250305",
+            "name": "web_search",
+            "max_uses": 2,
+            "user_location": [
+                "type": "approximate",
+                "country": Locale.current.region?.identifier ?? "KR",
+                "timezone": TimeZone.current.identifier
+            ]
+        ]
+
         let body: [String: Any] = [
             "model": model,
             "max_tokens": 1024,
             "stream": true,
-            "system": systemPrompt,
+            "system": systemPrompt + "\n지금은 \(now)이야.",
             "output_config": ["effort": "low"],
+            "tools": [webSearch],
             "messages": messages
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
