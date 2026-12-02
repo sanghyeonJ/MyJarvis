@@ -14,6 +14,12 @@ final class OverlayWindowController {
     private var window: OverlayWindow?
     // 창이 닫힐 때 실행할 동작 (밖에서 정해줌)
     var onHide: (() -> Void)?
+    
+    private let state: JarvisState
+
+    init(state: JarvisState) {
+        self.state = state
+    }
 
     // 창 띄우기
     func show() {
@@ -32,7 +38,7 @@ final class OverlayWindowController {
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(
-                rootView: JarvisView(onClose: { [weak self] in self?.hide() })
+                rootView: JarvisView(state: state, onClose: { [weak self] in self?.hide() })
             )
             window.onEscape = { [weak self] in self?.hide() }
             self.window = window
@@ -64,6 +70,7 @@ final class OverlayWindow: NSWindow {
 
 // 자비스 화면 (임시 기본형, 스타일은 나중에 같이 정해요)
 struct JarvisView: View {
+    let state: JarvisState
     let onClose: () -> Void
 
     var body: some View {
@@ -75,13 +82,28 @@ struct JarvisView: View {
                     .stroke(Color.cyan, lineWidth: 4)
                     .frame(width: 160, height: 160)
 
-                Text("네, 듣고 있어요")
+                Text(state.status)
                     .font(.system(size: 32, weight: .medium))
                     .foregroundStyle(.white)
+
+                if !state.question.isEmpty {
+                    Text("“\(state.question)”")
+                        .font(.system(size: 24))
+                        .foregroundStyle(.cyan)
+                }
+
+                if !state.answer.isEmpty {
+                    Text(state.answer)
+                        .font(.system(size: 22))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 800)
+                }
 
                 Text("Esc 또는 화면 클릭으로 닫기")
                     .foregroundStyle(.gray)
             }
+            .padding(40)
         }
         .contentShape(Rectangle())
         .onTapGesture { onClose() }
