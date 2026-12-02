@@ -66,6 +66,10 @@ struct MyJarvisApp: App {
         detector.onExit = {
             overlay.hide()
         }
+        
+        detector.onLevel = { level in
+            state.micLevel = level
+        }
 
         overlay.onHide = {
             speaker.stop()

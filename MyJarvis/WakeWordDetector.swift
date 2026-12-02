@@ -21,6 +21,8 @@ final class WakeWordDetector {
     var onCommand: ((String) -> Void)?
     // 종료 문구를 들었을 때 실행할 동작 (밖에서 정해줌)
     var onExit: (() -> Void)?
+    // 마이크 소리 크기가 바뀔 때 (0~1, 밖에서 정해줌)
+    var onLevel: ((Double) -> Void)?
     // 호출된 뒤 질문을 듣는 중인지
     var isCommandMode = false
     // 자비스가 말하는 중이면 true (그동안 들리는 건 무시)
@@ -98,7 +100,14 @@ final class WakeWordDetector {
             onBus: 0,
             bufferSize: 4096,
             format: micFormat,
-            block: Self.makeTapBlock(converter: converter, format: analyzerFormat, continuation: continuation)
+            block: Self.makeTapBlock(
+                converter: converter,
+                format: analyzerFormat,
+                continuation: continuation,
+                onLevel: { @Sendable [weak self] rms in
+                    Task { @MainActor in self?.reportLevel(rms) }
+                }
+            )
         )
         audioEngine.prepare()
         try audioEngine.start()
@@ -196,6 +205,13 @@ final class WakeWordDetector {
         guard normalized.count <= 6 else { return false }
         return exitPhrases.contains { normalized.contains($0) }
     }
+    
+    // 소리 세기(RMS)를 0~1로 바꿔서 알려줌 (자비스가 말하는 중이면 0)
+    private func reportLevel(_ rms: Float) {
+        let db = 20 * log10(max(rms, 0.000_01))       // 데시벨로 변환
+        let level = Double(min(max((db + 60) / 30, 0), 1))  // -50dB → 0, -10dB → 1
+        onLevel?(isMuted ? 0 : level)
+    }
 
     // "자비스, 날씨 알려줘" → "날씨 알려줘" (호출어 뒤쪽만 남김)
     private func removeWakeWord(from text: String) -> String {
@@ -221,13 +237,23 @@ final class WakeWordDetector {
     nonisolated private static func makeTapBlock(
         converter: AVAudioConverter,
         format: AVAudioFormat,
-        continuation: AsyncStream<AnalyzerInput>.Continuation
+        continuation: AsyncStream<AnalyzerInput>.Continuation,
+        onLevel: @escaping @Sendable (Float) -> Void
     ) -> AVAudioNodeTapBlock {
         return { buffer, _ in
+            // 소리 크기 계산 (RMS: 소리 값들을 제곱해서 평균 낸 뒤 루트)
+            if let samples = buffer.floatChannelData?[0] {
+                let count = Int(buffer.frameLength)
+                var sum: Float = 0
+                for i in 0..<count { sum += samples[i] * samples[i] }
+                onLevel(sqrt(sum / Float(max(count, 1))))
+            }
+
+            // 음성 인식용 형식으로 변환해서 넘기기 (기존 그대로)
             let ratio = format.sampleRate / buffer.format.sampleRate
             let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 1
             guard let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return }
-            
+
             var consumed = false
             var error: NSError?
             converter.convert(to: converted, error: &error) { _, outStatus in
@@ -239,7 +265,7 @@ final class WakeWordDetector {
                 outStatus.pointee = .haveData
                 return buffer
             }
-            
+
             if error == nil, converted.frameLength > 0 {
                 continuation.yield(AnalyzerInput(buffer: converted))
             }

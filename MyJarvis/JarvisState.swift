@@ -14,6 +14,7 @@ final class JarvisState {
     var status = "네, 듣고 있어요"
     var question = ""
     var answer = ""
+    var micLevel: Double = 0  // 내 목소리 크기 (0~1)
 
     // 새로 호출될 때 처음 상태로
     func reset() {

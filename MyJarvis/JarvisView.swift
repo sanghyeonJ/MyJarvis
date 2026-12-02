@@ -72,6 +72,8 @@ struct JarvisView: View {
                         .frame(maxWidth: 860)
                         .padding(.top, 26)
                 }
+                WaveformView(level: state.micLevel)
+                    .padding(.top, 40)
 
                 Spacer()
 
@@ -145,5 +147,27 @@ struct ReactorView: View {
                 spin = true
             }
         }
+    }
+}
+
+// 아래 파형 (내 목소리 크기에 반응)
+struct WaveformView: View {
+    let level: Double  // 0~1
+    private let barCount = 20
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<barCount, id: \.self) { i in
+                // 가운데가 높고 양끝이 낮게 + 막대마다 조금씩 다르게
+                let center = 1 - abs(Double(i) - Double(barCount - 1) / 2) / (Double(barCount) / 2)
+                let jitter = Double.random(in: 0.5...1.0)
+                Capsule()
+                    .fill(jarvisCyan)
+                    .shadow(color: jarvisCyan, radius: 6)
+                    .frame(width: 5, height: 6 + 40 * level * (0.3 + 0.7 * center) * jitter)
+            }
+        }
+        .frame(height: 50)
+        .animation(.easeOut(duration: 0.12), value: level)
     }
 }
