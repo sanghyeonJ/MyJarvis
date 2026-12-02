@@ -7,6 +7,7 @@
 
 import AVFoundation
 import Speech
+import os
 
 @MainActor
 final class WakeWordDetector {
@@ -25,8 +26,15 @@ final class WakeWordDetector {
     var onLevel: ((Double) -> Void)?
     // 호출된 뒤 질문을 듣는 중인지
     var isCommandMode = false
-    // 자비스가 말하는 중이면 true (그동안 들리는 건 무시)
-    var isMuted = false
+    // 자비스가 말하는 중이면 true (그동안 마이크 소리를 인식에 안 넘김)
+    var isMuted = false {
+        didSet {
+            let value = isMuted  // 메인 스레드에서 먼저 값을 꺼내 두고
+            audioMuted.withLock { $0 = value }  // 꺼낸 값만 상자에 넣음
+        }
+    }
+    // 오디오 스레드에서도 안전하게 읽을 수 있는 isMuted 복사본
+    private let audioMuted = OSAllocatedUnfairLock(initialState: false)
     
     private let audioEngine = AVAudioEngine()
     private var analyzer: SpeechAnalyzer?
@@ -110,6 +118,7 @@ final class WakeWordDetector {
                 converter: converter,
                 format: analyzerFormat,
                 continuation: continuation,
+                muted: audioMuted,
                 onLevel: { @Sendable [weak self] rms in
                     Task { @MainActor in self?.reportLevel(rms) }
                 }
@@ -186,6 +195,7 @@ final class WakeWordDetector {
     // B. 말소리가 0.8초 동안 안 들리면 질문이 끝난 걸로 보고 보냄 (잡음은 말소리로 안 침)
     private func startSilenceWatch() {
         guard silenceTask == nil else { return }  // 이미 지켜보는 중이면 그대로
+        lastVoiceAt = Date()  // 지켜보기 시작한 순간부터 최소 0.8초는 기다림
         silenceTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(150))
@@ -271,6 +281,7 @@ final class WakeWordDetector {
         converter: AVAudioConverter,
         format: AVAudioFormat,
         continuation: AsyncStream<AnalyzerInput>.Continuation,
+        muted: OSAllocatedUnfairLock<Bool>,
         onLevel: @escaping @Sendable (Float) -> Void
     ) -> AVAudioNodeTapBlock {
         return { buffer, _ in
@@ -281,6 +292,9 @@ final class WakeWordDetector {
                 for i in 0..<count { sum += samples[i] * samples[i] }
                 onLevel(sqrt(sum / Float(max(count, 1))))
             }
+            
+            // 자비스가 말하는 중이면 음성 인식에 안 넘김
+            if muted.withLock({ $0 }) { return }
 
             // 음성 인식용 형식으로 변환해서 넘기기 (기존 그대로)
             let ratio = format.sampleRate / buffer.format.sampleRate
