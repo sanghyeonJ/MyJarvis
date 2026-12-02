@@ -12,11 +12,15 @@ import Speech
 final class WakeWordDetector {
     // 이 단어가 들리면 호출로 판단
     private let wakeWords = ["자비스", "jarvis"]
+    // 이 말을 하면 창 닫고 대기로 돌아감
+    private let exitPhrases = ["가봐", "돌아가", "그만", "됐어"]
     
     // 호출어를 들었을 때 실행할 동작 (밖에서 정해줌)
     var onDetected: (() -> Void)?
     // 질문 문장이 끝나면 실행할 동작 (밖에서 정해줌)
     var onCommand: ((String) -> Void)?
+    // 종료 문구를 들었을 때 실행할 동작 (밖에서 정해줌)
+    var onExit: (() -> Void)?
     // 호출된 뒤 질문을 듣는 중인지
     var isCommandMode = false
     // 자비스가 말하는 중이면 true (그동안 들리는 건 무시)
@@ -167,14 +171,30 @@ final class WakeWordDetector {
         }
     }
 
-    // 앞뒤 공백, 쉼표, 마침표를 정리하고 비어 있지 않으면 질문으로 넘김 (보냈으면 true)
+    // 정리한 문장이 종료 문구면 종료, 아니면 질문으로 넘김 (보냈으면 true)
     @discardableResult
     private func sendCommand(_ text: String) -> Bool {
         let command = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         guard !command.isEmpty else { return false }
+
+        if isExitPhrase(command) {
+            print("종료 문구:", command)
+            isCommandMode = false
+            onExit?()
+            return true
+        }
+
         print("질문:", command)
         onCommand?(command)
         return true
+    }
+
+    // 짧은 말 안에 종료 문구가 있으면 종료로 판단
+    // ("이제 가봐" → 종료, "그만두는 방법 알려줘" → 질문)
+    private func isExitPhrase(_ text: String) -> Bool {
+        let normalized = text.replacingOccurrences(of: " ", with: "")
+        guard normalized.count <= 6 else { return false }
+        return exitPhrases.contains { normalized.contains($0) }
     }
 
     // "자비스, 날씨 알려줘" → "날씨 알려줘" (호출어 뒤쪽만 남김)
