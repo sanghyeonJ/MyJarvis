@@ -25,6 +25,10 @@ final class WakeWordDetector {
     private var inputContinuation: AsyncStream<AnalyzerInput>.Continuation?
     private var resultsTask: Task<Void, Never>?
     private var waitingForSentenceEnd = false
+    // 말이 멈췄는지 재는 타이머
+    private var silenceTask: Task<Void, Never>?
+    // 이미 질문을 보낸 문장의 나머지 결과는 무시
+    private var ignoreUntilSentenceEnd = false
     
     // 듣기 시작
     func start() async throws {
@@ -109,19 +113,31 @@ final class WakeWordDetector {
     
     // 받아쓴 글자 처리
     private func check(_ text: String, isFinal: Bool) {
-        // 호출어를 들은 그 문장이 끝날 때: 호출어 뒤에 붙은 말을 질문으로
-        if waitingForSentenceEnd {
-            if isFinal {
-                waitingForSentenceEnd = false
-                sendCommand(removeWakeWord(from: text))
-            }
+        // 이미 질문을 보낸 문장이면, 그 문장이 끝날 때까지 무시
+        if ignoreUntilSentenceEnd {
+            if isFinal { ignoreUntilSentenceEnd = false }
             return
         }
 
-        // 질문 모드: 문장이 끝나면 통째로 질문으로
+        // 질문 모드
         if isCommandMode {
+            // 호출어와 같은 문장이면 호출어 뒤쪽만 질문으로
+            let command = waitingForSentenceEnd ? removeWakeWord(from: text) : text
+            silenceTask?.cancel()
+
             if isFinal {
-                sendCommand(text)
+                waitingForSentenceEnd = false
+                sendCommand(command)
+            } else {
+                // 0.8초 동안 새 글자가 없으면 말이 끝난 걸로 보고 바로 보냄
+                silenceTask = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(800))
+                    guard !Task.isCancelled, let self else { return }
+                    if self.sendCommand(command) {
+                        self.waitingForSentenceEnd = false
+                        self.ignoreUntilSentenceEnd = true
+                    }
+                }
             }
             return
         }
@@ -141,12 +157,14 @@ final class WakeWordDetector {
         }
     }
 
-    // 앞뒤 공백, 쉼표, 마침표를 정리하고 비어 있지 않으면 질문으로 넘김
-    private func sendCommand(_ text: String) {
+    // 앞뒤 공백, 쉼표, 마침표를 정리하고 비어 있지 않으면 질문으로 넘김 (보냈으면 true)
+    @discardableResult
+    private func sendCommand(_ text: String) -> Bool {
         let command = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-        guard !command.isEmpty else { return }
+        guard !command.isEmpty else { return false }
         print("질문:", command)
         onCommand?(command)
+        return true
     }
 
     // "자비스, 날씨 알려줘" → "날씨 알려줘" (호출어 뒤쪽만 남김)
