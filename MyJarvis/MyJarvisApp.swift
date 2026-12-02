@@ -11,20 +11,28 @@ import SwiftUI
 struct MyJarvisApp: App {
     private let detector: WakeWordDetector
     private let overlay: OverlayWindowController
+    private let state: JarvisState
 
     init() {
-        let overlay = OverlayWindowController()
+        let state = JarvisState()
+        let overlay = OverlayWindowController(state: state)
         let detector = WakeWordDetector()
+
         detector.onDetected = {
             print("🔔 자비스 호출됨!")
+            state.reset()
             overlay.show()
         }
         detector.onCommand = { command in
             print("💬 질문:", command)
+            state.question = command
+            state.status = "생각 중..."
         }
         overlay.onHide = {
             detector.isCommandMode = false
         }
+
+        self.state = state
         self.overlay = overlay
         self.detector = detector
 
