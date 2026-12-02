@@ -48,7 +48,7 @@ struct JarvisView: View {
             VStack(spacing: 0) {
                 ReactorView()
                     .frame(width: 320, height: 320)
-                    .padding(.top, 90)
+                    .padding(.top, 200)
 
                 Text(state.status)
                     .font(.system(size: 15, weight: .medium, design: .monospaced))
