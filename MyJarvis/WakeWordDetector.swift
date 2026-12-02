@@ -37,6 +37,12 @@ final class WakeWordDetector {
     private var silenceTask: Task<Void, Never>?
     // 이미 질문을 보낸 문장의 나머지 결과는 무시
     private var ignoreUntilSentenceEnd = false
+    // 파형용 소리 크기 (부드럽게 만든 값)
+    private var smoothedLevel: Double = 0
+    // 마지막으로 말소리가 들린 시각
+    private var lastVoiceAt = Date.distantPast
+    // 아직 안 보낸 질문 (중간 결과)
+    private var pendingCommand = ""
     
     // 듣기 시작
     func start() async throws {
@@ -131,11 +137,13 @@ final class WakeWordDetector {
         // 말하는 중: 들리는 건 자비스 목소리니까 무시하고, 그 문장이 끝날 때까지 계속 무시
         if isMuted {
             silenceTask?.cancel()
+            silenceTask = nil
+            pendingCommand = ""
             waitingForSentenceEnd = false
             ignoreUntilSentenceEnd = !isFinal
             return
         }
-        
+
         // 이미 질문을 보낸 문장이면, 그 문장이 끝날 때까지 무시
         if ignoreUntilSentenceEnd {
             if isFinal { ignoreUntilSentenceEnd = false }
@@ -146,21 +154,16 @@ final class WakeWordDetector {
         if isCommandMode {
             // 호출어와 같은 문장이면 호출어 뒤쪽만 질문으로
             let command = waitingForSentenceEnd ? removeWakeWord(from: text) : text
-            silenceTask?.cancel()
 
             if isFinal {
+                silenceTask?.cancel()
+                silenceTask = nil
+                pendingCommand = ""
                 waitingForSentenceEnd = false
                 sendCommand(command)
             } else {
-                // 0.8초 동안 새 글자가 없으면 말이 끝난 걸로 보고 바로 보냄
-                silenceTask = Task { [weak self] in
-                    try? await Task.sleep(for: .milliseconds(800))
-                    guard !Task.isCancelled, let self else { return }
-                    if self.sendCommand(command) {
-                        self.waitingForSentenceEnd = false
-                        self.ignoreUntilSentenceEnd = true
-                    }
-                }
+                pendingCommand = command
+                startSilenceWatch()
             }
             return
         }
@@ -177,6 +180,28 @@ final class WakeWordDetector {
             sendCommand(removeWakeWord(from: text))
         } else {
             waitingForSentenceEnd = true
+        }
+    }
+
+    // B. 말소리가 0.8초 동안 안 들리면 질문이 끝난 걸로 보고 보냄 (잡음은 말소리로 안 침)
+    private func startSilenceWatch() {
+        guard silenceTask == nil else { return }  // 이미 지켜보는 중이면 그대로
+        silenceTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard let self, !Task.isCancelled else { return }
+
+                if Date().timeIntervalSince(self.lastVoiceAt) > 0.8 {
+                    self.silenceTask = nil
+                    // 창이 이미 닫혔으면 보내지 않음
+                    if self.isCommandMode, self.sendCommand(self.pendingCommand) {
+                        self.waitingForSentenceEnd = false
+                        self.ignoreUntilSentenceEnd = true
+                    }
+                    self.pendingCommand = ""
+                    return
+                }
+            }
         }
     }
 
@@ -206,11 +231,19 @@ final class WakeWordDetector {
         return exitPhrases.contains { normalized.contains($0) }
     }
     
-    // 소리 세기(RMS)를 0~1로 바꿔서 알려줌 (자비스가 말하는 중이면 0)
+    // 소리 세기(RMS)를 0~1로 바꿔서 알려주고, 말소리가 들린 시각을 기록
     private func reportLevel(_ rms: Float) {
-        let db = 20 * log10(max(rms, 0.000_01))       // 데시벨로 변환
-        let level = Double(min(max((db + 60) / 30, 0), 1))  // -50dB → 0, -10dB → 1
-        onLevel?(isMuted ? 0 : level)
+        let db = 20 * log10(max(rms, 0.000_01))  // 데시벨로 변환
+        // -45dB보다 작은 소리(잡음)는 0, -25dB 이상(말소리)이면 1
+        let raw = Double(min(max((db + 45) / 20, 0), 1))
+
+        if raw > 0, !isMuted {
+            lastVoiceAt = Date()  // 잡음 기준선보다 큰 소리 = 말소리
+        }
+
+        // 화면 파형용: 갑자기 튀는 소리를 부드럽게
+        smoothedLevel = smoothedLevel * 0.6 + raw * 0.4
+        onLevel?(isMuted ? 0 : smoothedLevel)
     }
 
     // "자비스, 날씨 알려줘" → "날씨 알려줘" (호출어 뒤쪽만 남김)
