@@ -62,6 +62,10 @@ struct MyJarvisApp: App {
                 }
             }
         }
+        
+        detector.onExit = {
+            overlay.hide()
+        }
 
         overlay.onHide = {
             speaker.stop()
