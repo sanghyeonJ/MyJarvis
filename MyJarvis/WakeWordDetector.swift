@@ -19,6 +19,8 @@ final class WakeWordDetector {
     var onCommand: ((String) -> Void)?
     // 호출된 뒤 질문을 듣는 중인지
     var isCommandMode = false
+    // 자비스가 말하는 중이면 true (그동안 들리는 건 무시)
+    var isMuted = false
     
     private let audioEngine = AVAudioEngine()
     private var analyzer: SpeechAnalyzer?
@@ -113,6 +115,14 @@ final class WakeWordDetector {
     
     // 받아쓴 글자 처리
     private func check(_ text: String, isFinal: Bool) {
+        // 말하는 중: 들리는 건 자비스 목소리니까 무시하고, 그 문장이 끝날 때까지 계속 무시
+        if isMuted {
+            silenceTask?.cancel()
+            waitingForSentenceEnd = false
+            ignoreUntilSentenceEnd = !isFinal
+            return
+        }
+        
         // 이미 질문을 보낸 문장이면, 그 문장이 끝날 때까지 무시
         if ignoreUntilSentenceEnd {
             if isFinal { ignoreUntilSentenceEnd = false }
