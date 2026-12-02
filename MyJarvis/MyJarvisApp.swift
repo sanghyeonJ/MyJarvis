@@ -17,6 +17,7 @@ struct MyJarvisApp: App {
         let state = JarvisState()
         let overlay = OverlayWindowController(state: state)
         let detector = WakeWordDetector()
+        let claude = ClaudeClient()
 
         detector.onDetected = {
             print("🔔 자비스 호출됨!")
@@ -27,6 +28,19 @@ struct MyJarvisApp: App {
             print("💬 질문:", command)
             state.question = command
             state.status = "생각 중..."
+            state.answer = ""
+
+            Task {
+                do {
+                    for try await text in claude.ask(command) {
+                        state.status = "자비스"
+                        state.answer += text
+                    }
+                } catch {
+                    state.status = "문제가 생겼어요"
+                    state.answer = error.localizedDescription
+                }
+            }
         }
         overlay.onHide = {
             detector.isCommandMode = false
